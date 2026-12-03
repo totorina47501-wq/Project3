@@ -1,8 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ server: vi.fn(), requireUser: vi.fn() }));
+const mocks = vi.hoisted(() => ({ server: vi.fn(), admin: vi.fn(), requireUser: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createServerSupabase: mocks.server }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminSupabase: mocks.admin }));
 vi.mock('@/lib/security/auth', () => ({
   requireUser: mocks.requireUser,
   publicError: () => ({ status: 503, message: 'Le service est momentanément indisponible.' }),
@@ -88,6 +89,41 @@ describe('Reprise des lectures privées sans inventer de données', () => {
       expect(subscriptionSection).toContain('quotas gratuits appliqués');
       expect(subscriptionSection).toMatch(/> \/ 3<\/span>/);
     }
+  });
+
+  it.each(['solo', 'pro', 'studio'].flatMap(plan =>
+    [false, true].map(testMode => ({ plan, testMode }))
+  ))('affiche $plan sans supposer le mode de l’abonnement (test configuré : $testMode)', async ({ plan, testMode }) => {
+    const env = testMode ? {
+      BILLING_ENABLED: 'true', STRIPE_MODE: 'test', STRIPE_SECRET_KEY: 'sk_test_placeholder_only',
+      STRIPE_WEBHOOK_SECRET: 'whsec_placeholder_only', STRIPE_PRICE_SOLO: 'price_C3',
+      STRIPE_PRICE_PRO: 'price_A1', STRIPE_PRICE_STUDIO: 'price_B2',
+    } : { BILLING_ENABLED: 'false', STRIPE_MODE: 'live' };
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    mocks.admin.mockReturnValue({ from: () => ({ select: () => ({ eq: () => ({
+      single: async () => ({ data: { stripe_customer_id: null }, error: null }),
+    }) }) }) });
+    mocks.server.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'local' } } }) },
+      from: (table: string) => {
+        const result = table === 'users'
+          ? { data: { id: 'local', plan, created_at: '2026-11-12T00:00:00Z' }, error: null }
+          : table === 'subscriptions'
+            ? { data: { stripe_subscription_id: 'sub_example', plan, status: 'active', current_period_end: '2099-01-01T00:00:00Z' }, error: null }
+            : { data: null, count: 0, error: null };
+        const resolved = Promise.resolve(result);
+        return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+          order: vi.fn().mockReturnThis(), range: vi.fn().mockResolvedValue(result),
+          limit: vi.fn().mockReturnThis(), single: vi.fn().mockResolvedValue(result),
+          maybeSingle: vi.fn().mockResolvedValue(result), then: resolved.then.bind(resolved) };
+      },
+    });
+    const html = renderToStaticMarkup(await Settings());
+    const subscriptionSection = html.split('Mon abonnement actuel')[1]!.split('</section>')[0]!;
+    expect(subscriptionSection).toContain(plan === 'solo' ? 'Solo' : plan === 'pro' ? 'Pro' : 'Studio');
+    expect(subscriptionSection).not.toContain('abonnement test');
+    expect(subscriptionSection).not.toContain('aucun encaissement réel');
+    expect(subscriptionSection.includes('La facturation est configurée en mode test.')).toBe(testMode);
   });
 
   it.each(['response', 'exception'])('masque les connexions si la vérification d’expiration échoue (%s)', async (failure) => {

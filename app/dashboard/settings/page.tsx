@@ -93,7 +93,7 @@ export default async function SettingsPage() {
     </p> : <>
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
         <h2 className="font-heading text-xl font-bold">Mon abonnement actuel</h2>
-        <p className="mt-3 text-lg font-semibold">{historicalRightsUnverified ? 'Droits historiques en transition' : tier === null ? 'Statut indisponible' : tier === 'free' ? 'Gratuit' : tier === 'solo' ? promotionalSolo ? pendingPromotionalSolo ? 'Solo offert (avant lancement)' : 'Solo offert (promotion temporaire)' : 'Solo (abonnement test)' : tier === 'pro' ? 'Pro (abonnement test)' : 'Studio (abonnement test)'}</p>
+        <p className="mt-3 text-lg font-semibold">{historicalRightsUnverified ? 'Droits historiques en transition' : tier === null ? 'Statut indisponible' : tier === 'free' ? 'Gratuit' : tier === 'solo' ? promotionalSolo ? pendingPromotionalSolo ? 'Solo offert (avant lancement)' : 'Solo offert (promotion temporaire)' : 'Solo' : tier === 'pro' ? 'Pro' : 'Studio'}</p>
         <p className="mt-1 text-sm text-slate-500">
           {historicalRightsUnverified ? 'Compte Solo historique : statut et plafonds non attestés pendant la transition. Aucune promotion de 30 jours n’est démarrée ici.' :
            tier === 'free' ? 'Aucun abonnement payant actif : quotas gratuits appliqués.' :
@@ -101,8 +101,11 @@ export default async function SettingsPage() {
            promotionalSolo ? pendingPromotionalSolo
              ? 'Accès Solo pré-lancement sans paiement. La période de 30 jours ne commence qu’au lancement officiel.'
              : 'Accès Solo promotionnel gratuit, sans abonnement ni prélèvement Stripe.' :
-           'Abonnement Stripe Sandbox : aucun encaissement réel.'}
+           'Droits associés à ton abonnement.'}
         </p>
+        {stripe.enabled && stripe.mode === 'test' && <p className="mt-1 text-sm text-slate-500">
+          La facturation est configurée en mode test.
+        </p>}
         {promotionalSolo && promotion?.expires_at && !pendingPromotionalSolo && <p className="mt-1 text-sm text-slate-500">
           Offre de bienvenue valable jusqu’au {new Date(promotion.expires_at).toLocaleDateString('fr-FR')}.
         </p>}
