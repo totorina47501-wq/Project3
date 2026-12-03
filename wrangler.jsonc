@@ -65,9 +65,28 @@
     "MEDIA_JOBS_SCHEMA_READY": "true",
     "MEDIA_PROCESSING_ENABLED": "true",
     "MEDIA_CLOUDFLARE_RUNNER_ENABLED": "true",
-    "MEDIA_AI_ENABLED": "true",
+    "MEDIA_AI_ENABLED": "false",
     "MEDIA_AI_SCHEMA_READY": "true",
-    "OPENAI_AUDIO_ENABLED": "true"
+    "OPENAI_AUDIO_ENABLED": "false",
+    "OPENAI_PAUSED": "false",
+    "OPENAI_TEXT_ENABLED": "true",
+    "OPENAI_VISION_ENABLED": "true",
+    "OPENAI_EMBEDDINGS_ENABLED": "false",
+    "SOCIAL_OAUTH_ENABLED": "false",
+    "SOCIAL_OAUTH_YOUTUBE_ENABLED": "false",
+    "SOCIAL_OAUTH_INSTAGRAM_ENABLED": "false",
+    "SOCIAL_OAUTH_TIKTOK_ENABLED": "false",
+    "SOCIAL_OAUTH_LINKEDIN_ENABLED": "false",
+    "PROMO_SOLO_ENABLED": "false",
+    "BILLING_ENABLED": "false",
+    "STRIPE_WEBHOOK_ENABLED": "false",
+    "STRIPE_MODE": "live",
+    "STRIPE_LIVE_BUYER_SCOPE": "general_public",
+    "STRIPE_PRICE_SOLO": "price_1UaKLwCdRRAa9LkpiXUiv0wc",
+    "STRIPE_PRICE_PRO": "price_1UaKLyCdRRAa9Lkp5daPFLZK",
+    "STRIPE_PRICE_STUDIO": "price_1UaKM0CdRRAa9Lkptx9oZCS8",
+    "STRIPE_LIVE_APPROVED": "false",
+    "NEXT_PUBLIC_APP_URL": "https://mentioncheck.app"
   },
   "dev": {
     "enable_containers": false
@@ -87,7 +106,14 @@
       "MEDIA_CLOUDFLARE_RUNNER_ENABLED": "false",
       "MEDIA_RUNNER_PAUSED": "true",
       "MEDIA_AI_ENABLED": "false",
-      "MEDIA_RETENTION_ENABLED": "false"
+      "MEDIA_RETENTION_ENABLED": "false",
+      "PROMO_SOLO_ENABLED": "false"
     }
-  }
+  },
+  "routes": [
+    {
+      "pattern": "mentioncheck.app",
+      "custom_domain": true
+    }
+  ]
 }

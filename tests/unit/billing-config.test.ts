@@ -50,13 +50,16 @@ describe('Commercialisation strictement fermée par défaut',()=>{
     STRIPE_LIVE_TAX_REVIEW:'approved',STRIPE_LIVE_TERMS_REVIEW:'approved',
     STRIPE_LIVE_E2E_REVIEW:'passed',
     OPENAI_PAUSED:'false',OPENAI_TEXT_ENABLED:'true',OPENAI_VISION_ENABLED:'true',OPENAI_API_KEY:'sk-proj-fixture',
-    NEXT_PUBLIC_APP_URL:'https://mentioncheck.toto-rina47501.workers.dev'};
+    NEXT_PUBLIC_APP_URL:'https://mentioncheck.app'};
   it('exige identité vérifiée, TVA, CGV, E2E et URL production avant la moindre transaction',()=>{
     for(const key of ['STRIPE_LIVE_APPROVED','STRIPE_LIVE_LEGAL_REGISTRATION',
        'STRIPE_LIVE_TAX_REVIEW','STRIPE_LIVE_TERMS_REVIEW','STRIPE_LIVE_E2E_REVIEW',
        'NEXT_PUBLIC_APP_URL'] as const) {
       expect(billingGate({...validLive,[key]:''}).enabled).toBe(false);
     }
+    expect(billingGate({...validLive,NEXT_PUBLIC_APP_URL:'https://mentioncheck.toto-rina47501.workers.dev'}).enabled).toBe(false);
+    expect(billingGate({...validLive,NEXT_PUBLIC_APP_URL:'https://www.mentioncheck.app'}).enabled).toBe(false);
+    expect(billingGate({...validLive,NEXT_PUBLIC_APP_URL:'http://mentioncheck.app'}).enabled).toBe(false);
     expect(billingGate({...validLive,STRIPE_LIVE_LEGAL_REGISTRATION:'not-a-company'}).enabled).toBe(false);
     expect(billingGate({...validLive,STRIPE_SECRET_KEY:'sk_test_wrong'}).enabled).toBe(false);
     expect(billingGate({...validLive,STRIPE_WEBHOOK_SECRET:''}).enabled).toBe(false);
@@ -64,6 +67,22 @@ describe('Commercialisation strictement fermée par défaut',()=>{
       expect(billingGate({...validLive,[key]:''}).enabled).toBe(false);
     }
     expect(billingGate({...validLive,OPENAI_PAUSED:'true'}).enabled).toBe(false);
+  });
+  it('accepte une clé Stripe RESTREINTE rk_live_ uniquement si toutes les portes commerciales sont attestées',()=>{
+    expect(billingGate({...validLive,STRIPE_SECRET_KEY:'rk_live_fixture'}))
+      .toMatchObject({enabled:true,mode:'live'});
+    expect(billingGate({...validLive,STRIPE_SECRET_KEY:'rk_live_fixture',BILLING_ENABLED:'false'}).enabled).toBe(false);
+    expect(billingGate({...validLive,STRIPE_SECRET_KEY:'rk_live_fixture',STRIPE_LIVE_APPROVED:'false'}).enabled).toBe(false);
+    expect(billingGate({...validLive,STRIPE_SECRET_KEY:'rk_live_fixture',STRIPE_WEBHOOK_SECRET:''},'webhook').enabled).toBe(false);
+    expect(billingGate({...validLive,STRIPE_SECRET_KEY:'rk_test_fixture'}).enabled).toBe(false);
+    expect(billingGate({...validLive,STRIPE_SECRET_KEY:'rk_live_fixture',STRIPE_LIVE_LEGAL_REGISTRATION:''}).enabled).toBe(false);
+  });
+  it('accepte une clé restreinte rk_test_ uniquement en sandbox et refuse un mélange de modes',()=>{
+    expect(billingGate({...testEnv,STRIPE_SECRET_KEY:'rk_test_fixture'}))
+      .toMatchObject({enabled:true,mode:'test'});
+    expect(billingGate({...testEnv,STRIPE_SECRET_KEY:'rk_live_fixture'}).enabled).toBe(false);
+    expect(billingGate({...testEnv,STRIPE_MODE:'live',STRIPE_SECRET_KEY:'rk_test_fixture'}).enabled).toBe(false);
+    expect(billingGate({...testEnv,STRIPE_SECRET_KEY:'rk_test_fixture',STRIPE_WEBHOOK_SECRET:''}).enabled).toBe(false);
   });
   it('n’autorise live qu’avec tous les prérequis expressément attestés',()=>{
     expect(billingGate(validLive)).toMatchObject({enabled:true,mode:'live',priceSolo:'price_C3'});

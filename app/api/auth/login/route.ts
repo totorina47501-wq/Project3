@@ -5,6 +5,7 @@ import { createServerSupabase } from '@/lib/supabase/server';
 import { publicError } from '@/lib/security/auth';
 import { missingAuthConfig, categorizeAuthError } from '@/lib/security/auth-diagnostics';
 import { logServerError } from '@/lib/security/logging';
+import { requireAuthAttemptLimit } from '@/lib/security/auth-attempt-limit';
 
 const credentials = z.object({
   email: z.string().email().max(320),
@@ -14,6 +15,7 @@ const credentials = z.object({
 export async function POST(request: Request) {
   try {
     if (!isSameOrigin(request)) return Response.json({ error: 'Origine interdite.' }, { status: 403 });
+    await requireAuthAttemptLimit(request);
     const body = credentials.safeParse(await request.json());
     if (!body.success) return Response.json({ error: 'Identifiants invalides.' }, { status: 400 });
     // Les variables NEXT_PUBLIC_ doivent aussi exister dans l'environnement
@@ -33,6 +35,12 @@ export async function POST(request: Request) {
     const { error } = await client.auth.signInWithPassword(body.data);
     if (error) {
       const category = categorizeAuthError(error);
+      if (category === 'email_not_confirmed') {
+        return Response.json({
+          code: 'email_not_confirmed',
+          error: 'Adresse email non confirmée. Utilise le lien du dernier email de validation ou demande un nouvel envoi.',
+        }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+      }
       if (category === 'invalid_credentials') {
         return Response.json({ error: 'Email ou mot de passe incorrect.' },
           { status: 401, headers: { 'Cache-Control': 'no-store' } });

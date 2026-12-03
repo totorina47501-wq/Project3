@@ -1,9 +1,21 @@
-// Source unique de l'identité publique MentionCheckIA.
+// Source unique de l'identité publique MentionCheck.
 export const BRAND = {
-  legalName: 'MentionCheckIA',
+  // Informations de contact déclarées par l'exploitant, sans vérification externe.
+  // Tant que la constitution et l'immatriculation ne sont pas attestées, ne pas
+  // publier de numéro d'immatriculation ou de régime de TVA comme acquis.
+  registrationVerified: false,
+  taxRegimeVerified: false,
+  legalName: 'Ali Rassoul',
+  tradeName: 'Aliaicorp',
+  legalAddress: '100 avenue Gambetta, 47500 Fumel, France',
+  siret: '899 123 459 00013',
+  vatNotice: 'TVA non applicable, art. 293 B du CGI',
+  contactEmail: 'contact@aliaicorp.fr',
+  contactPhone: '0675814948',
+  publicationDirector: 'Ali Rassoul',
   publicName: 'MentionCheck',
   tagline: "L'IA qui check vos mentions légales avant publication.",
-  domain: 'mentioncheck.fr',
+  domain: 'mentioncheck.app',
   handles: {
     instagram: '@mentioncheck',
     tiktok: '@mentioncheck',

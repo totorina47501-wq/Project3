@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-10",
+  "updated": "2026-11-15",
   "scope": "Code de la branche, non preuve de déploiement ni de commercialisation.",
   "features": [
     {
@@ -18,15 +18,21 @@
       "routes": [
         "app/api/auth/login/route.ts",
         "app/api/auth/logout/route.ts",
-        "app/api/auth/register/route.ts"
+        "app/api/auth/register/route.ts",
+        "app/api/auth/resend-confirmation/route.ts",
+        "app/api/auth/request-password-reset/route.ts",
+        "app/api/auth/recovery/route.ts",
+        "app/api/auth/update-password/route.ts"
       ],
       "migrations": [
         "supabase/migrations/202611032001_initial_schema.sql",
         "supabase/migrations/202611032002_rls_and_functions.sql"
       ],
       "next": [
+        "Récupération de mot de passe, erreurs email non confirmé, renvoi de confirmation et bascule de visibilité préparés dans PR #163 ; CI, déploiement et lien email réel non encore certifiés. Supabase doit autoriser https://mentioncheck.app/api/auth/recovery comme Redirect URL, sans modifier l'obligation de confirmation.",
         "Connexion réelle validée le 5 novembre 2026 sur le Worker via compte technique isolé, ensuite désactivé. Les parcours locaux restent couverts par Playwright ; voir docs/37-real-openai-validation.md.",
-        "Checklist opératoire Auth Security Advisor (mots de passe compromis) documentée, sans activation automatique : docs/12-privacy-security.md."
+        "Checklist opératoire Auth Security Advisor (mots de passe compromis) documentée, sans activation automatique : docs/12-privacy-security.md.",
+        "Contrôle Supabase Security Advisor Production du 11/11 après réglage opérateur : alerte auth_leaked_password_protection absente (protection activée) ; longueur minimale Supabase 12 et quatre familles de caractères exigées. Alignement du formulaire et de la validation serveur sur cette politique dans la PR #128 existante ; tests de non-régression requis avant fusion. Cinq WARN SECURITY DEFINER à conserver sous revue et à tester dynamiquement ; ne pas modifier les permissions sans analyse."
       ]
     },
     {
@@ -69,14 +75,22 @@
         "transcription",
         "embeddings"
       ],
-      "routes": [],
+      "routes": [
+        "app/api/health/ai/route.ts"
+      ],
       "migrations": [
         "supabase/migrations/20261105003500_ai_usage_ownership.sql"
       ],
       "next": [
         "Clé existante conservée dans le Worker ; GPT-4o texte, réécriture, Vision et embeddings validés réellement le 5 novembre 2026 sur 0d8aec2, sans rotation ni clé locale.",
         "Sorties structurées strictes et coût conservé pour les réponses invalides ; propriété des métriques et RLS vérifiées.",
-        "Adaptateur audio inchangé, désactivé par défaut et non raccordé au flux distant."
+        "Adaptateur audio inchangé, désactivé par défaut et non raccordé au flux distant.",
+        "Réactivation texte/vision explicite sur branche dédiée : audio, embeddings et médias IA automatiques restent interdits. Vérifier clé production et plafond strict API avant preuve de dépense ; docs/62-ai-reactivation-20261110.md.",
+        "Probe HTTP de production GET /api/health/ai : ne fait aucun appel payant, n'expose ni clé ni détails sensibles ; retourne configured uniquement si flags texte/vision et clé sont présents. Ne prouve pas la validité de la clé ni le succès d'un appel GPT-4o.",
+        "Activation IA 14/11/2026 autorisée et préparée : wrangler.jsonc du Worker production passe OPENAI_PAUSED=false, OPENAI_TEXT_ENABLED=true, OPENAI_VISION_ENABLED=true ; audio, embeddings et IA média restent OFF, staging et preview OFF, Stripe OFF. Ne pas déclarer disponible avant preuve Cloudflare runtime, plafond fournisseur OpenAI confirmé et test API réel contrôlé. Voir docs/62-ai-reactivation-20261110.md et issue #16.",
+        "Cloudflare Production conserve les flags IA fermés après fusion #155 (diagnostic read-only : secret OpenAI présent par nom, anciens flags actifs). Lot #156 : script et workflow PATCH **uniquement 3 flags texte/vision**, préflight version/secret/Stripe fermé, secret hérité, vérification post-écriture + probe sans coût. Activation effective, plafond fournisseur 25 USD et réponse modèle restent à attester. Aucune nouvelle migration ni activation Stripe.",
+        "14/11/2026 : activation distante IA production réellement prouvée par GitHub Actions #43634384732 (OPENAI_PAUSED=false, texte/vision=true, HTTP /api/health/ai=200). Quota TinyFish épuisé et aucun compte QA connecté. Nouveau lot unique one-shot via GitHub Actions et inscription Auth réelle : compte éphémère de recette généré exclusivement en mémoire, confirmation admin Supabase ciblée, UNE analyse texte facturable sans relance, journaux anonymes, ban du compte technique après usage. Jamais de checkout, image ni compte client. Plafond mensuel fournisseur OpenAI non vérifié ; contrôler un coût très faible de l'appel. Voir docs/62-ai-reactivation-20261110.md et issue #16.",
+        "14/11/2026 PASS IA texte réel : GitHub Actions #43641142721 login Auth 200, accès privé 200, POST /api/check execution=ai mediaType=none, SSE analysisMode=full, score valide, 1 flag, 0 warning. Supabase QA : 1 vérification completed, 1 métrique text, 309/54 tokens, coût estimé 0,00131250 USD, quota checks_used=1. Fixture bannie, sessions et refresh tokens révoqués, 2 comptes historiques inchangés. PR de déclenchement #160 refermée sans fusion. Workflow one-shot désormais verrouillé false && pour éviter une répétition facturable. Vision/Mia non éprouvés sur ce runtime ; hard cap 25 USD non confirmé. Preuves issue #16."
       ]
     },
     {
@@ -94,6 +108,7 @@
       ],
       "routes": [
         "app/api/mia/chat/route.ts",
+        "app/api/mia/creator/route.ts",
         "app/api/mia/conversations/route.ts",
         "app/api/mia/conversations/delete/route.ts",
         "app/api/internal/mia-index/route.ts",
@@ -108,7 +123,8 @@
         "Corpus distant déjà indexé 5/5 ; invalidation appliquée (version 20261104212312). Ne pas relancer une indexation initiale.",
         "Conversation réelle validée : citation Légifrance, embedding et réponse journalisés par compte ; question hors corpus sans citation. Surveiller le cron opt-in sans recréer le corpus ; voir docs/37-real-openai-validation.md.",
         "Un échec du journal embedding interrompt désormais la réponse au lieu d’être masqué par le repli lexical ; voir docs/39-technical-reliability.md.",
-        "Évaluation hors ligne des citations/refus, budgets, erreurs d’embedding et isolation A/B : docs/50-mia-rag-offline-evaluation.md ; aucun fournisseur ni réindexation."
+        "Évaluation hors ligne des citations/refus, budgets, erreurs d’embedding et isolation A/B : docs/50-mia-rag-offline-evaluation.md ; aucun fournisseur ni réindexation.",
+        "Mia Creator (coach contenu) ajoute une génération structurée niche/objectif/sujet + SafePublish guidé, en réutilisant quotas mia, rate limit, fail-closed OPENAI_PAUSED et moteur de règles existant sans nouveau score juridique."
       ]
     },
     {
@@ -136,7 +152,8 @@
         "supabase/migrations/202611042005_media_asset_sha256.sql"
       ],
       "next": [
-        "Transfert privé PNG réel via client HTTP, confirmation serveur et SHA-256 persisté validés le 5 novembre 2026. Restent les limites mémoire Cloudflare à 50 MiB, l’immuabilité Storage et les parcours navigateur concurrents authentifiés ; voir docs/37-real-openai-validation.md."
+        "Transfert privé PNG réel via client HTTP, confirmation serveur et SHA-256 persisté validés le 5 novembre 2026. Restent les limites mémoire Cloudflare à 50 MiB, l’immuabilité Storage et les parcours navigateur concurrents authentifiés ; voir docs/37-real-openai-validation.md.",
+        "PRA restauré : PostgreSQL/Auth sur clone indépendant, 13/13 agrégats SQL concordants ; Storage 13/13 objets copiés et métadonnées concordantes, 832860 octets. Comparaison des archives déclarées Production/PRA 13/13 SHA-256 identiques (5 originaux + 8 dérivés) déjà effectuée ; leur provenance indépendante auprès de Supabase n'est pas attestée par ces ZIP. Ne demander ni nouvelle copie, ni nouveau clone, ni répétition du test SHA des archives. Preuve : PR #128 commentaire #6805923183, issue #16 et docs/64-production-private-backup.md."
       ]
     },
     {
@@ -227,7 +244,8 @@
       ],
       "next": [
         "Aperçu et journal dry_run testés hors ligne ; aucune mutation SQL/Storage destructive. Permissions distantes et toute procédure opérateur restent à valider séparément.",
-        "Circuit opérateur préparé (identité, rétention légale, export, suppression Auth/Storage à valider manuellement, audit de complétion) : docs/12-privacy-security.md."
+        "Circuit opérateur préparé (identité, rétention légale, export, suppression Auth/Storage à valider manuellement, audit de complétion) : docs/12-privacy-security.md.",
+        "Effacement complet Auth/SQL/Storage uniquement sur fixture synthétique staging vérifié dans le run #42982377973. Ne pas le répéter ; exécuteur réel client non activé et suppression chez sous-traitants/backups non certifiée."
       ]
     },
     {
@@ -277,7 +295,10 @@
         "Page /tarifs améliorée : cartes responsives, comparaison accessible, FAQ et positionnement Pro ; prix et quotas restent indicatifs, Stripe live désactivé.",
         "Gratuit 3/1/3 distinct de Solo payant 30/5/20 ; migration SQL et tests locaux sur PR #114, staging à certifier avant tout déploiement production.",
         "Staging : Checkout Solo/Pro/Studio authentifié + portail et vrais événements Stripe signés création/résiliation certifiés ; sans carte ni vente. Code live prêt derrière garde-fous légaux/fiscaux/IA ; paiement par carte test non certifié.",
-        "Dossier juridique de pré-lancement à compléter : docs/61-dossier-lancement-commercial-2026.md. TVA française : mention CIBS de septembre 2026, 293 B en tolérance jusqu'à fin 2027."
+        "Dossier juridique de pré-lancement à compléter : docs/61-dossier-lancement-commercial-2026.md. TVA 2026 : la référence 293 B du CGI reste indiquée par impots.gouv.fr pour les assujettis éligibles ; report de la recodification TVA dans le CIBS au 1er janvier 2027 (ordonnance 2026-671, art. 17). Situation fiscale de l'exploitant et territorialité toujours non certifiées.",
+        "Lecture Stripe Live 11/11 : 3 produits et 3 prix mensuels existants (Solo 9, Pro 19, Studio 49 EUR), webhook unique enabled et portail actif mais URLs légales absentes ; garder BILLING_ENABLED=false et STRIPE_LIVE_APPROVED=false jusqu'au GO explicite.",
+        "Mode B2B français préparé côté code, non activé : STRIPE_LIVE_BUYER_SCOPE=verified_b2b_fr + app_metadata.mentioncheck_b2b administrée après revue opérateur, récente et attestant un achat dans l'activité principale. Aucune qualification automatique ni approbation Live, les consommateurs sont exclus du Checkout Live sans médiateur. Docs/61 et PR de sécurité dédiée ; essais Sandbox et fiscalité restent requis.",
+        "B2C/particuliers préparé sans vérification d'entreprise via STRIPE_LIVE_BUYER_SCOPE=general_public, uniquement pour des comptes authentifiés et si billingGate valide toutes ses conditions Live ; pas de médiateur conventionné, CGV prépublication, IA hors service et E2E incomplet : aucune autorisation de vente réelle ni bascule de flags de production. Conserver verified_b2b_fr indépendant."
       ]
     },
     {
@@ -344,10 +365,10 @@
     },
     {
       "id": "oauth-social",
-      "name": "Comptes sociaux déclarés et préférences",
-      "status": "implemented_code",
-      "anchor": "lib/social/model.ts",
-      "test": "tests/unit/social-routes.test.ts",
+      "name": "Comptes sociaux manuels et OAuth YouTube seul, production fermée",
+      "status": "partial",
+      "anchor": "lib/social/oauth/exchange.ts",
+      "test": "tests/unit/social-oauth-routes.test.ts",
       "doc": "docs/09-internal-settings.md",
       "aliases": [
         "social",
@@ -359,11 +380,21 @@
       "routes": [
         "app/api/social-accounts/route.ts",
         "app/api/social-accounts/[id]/route.ts",
-        "app/api/social-accounts/preferences/route.ts"
+        "app/api/social-accounts/preferences/route.ts",
+        "app/api/social-accounts/oauth/providers/route.ts",
+        "app/api/social-accounts/oauth/start/route.ts",
+        "app/api/social-accounts/oauth/callback/[provider]/route.ts",
+        "app/api/social-accounts/oauth/disconnect/[id]/route.ts"
       ],
-      "migrations": [],
+      "migrations": [
+        "supabase/migrations/20261110210000_social_oauth_transactions.sql",
+        "supabase/migrations/20261110220000_social_oauth_vault_accounts.sql",
+        "supabase/migrations/20261112072300_social_oauth_expiry_actor.sql"
+      ],
       "next": [
-        "Déclaration manuelle disponible ; OAuth fournisseur non activé."
+        "Déclarations manuelles préservées. Activation serveur limitée à YouTube même si les flags des autres réseaux sont activés ; flags production explicitement false.",
+        "Trois migrations OAuth appliquées au staging, absentes en production au 13 novembre. Recette Google réelle : connexion avec chaîne, persistance Vault, reconnexions sans doublon, révocation confirmée par le handler et refus de consentement PASS. Preuves dans #16, commentaire 6839768857 ; production fermée.",
+        "Jeton temporaire sans renouvellement automatique et première chaîne seulement : reconnexion requise après expiration."
       ]
     },
     {
@@ -383,7 +414,32 @@
       "migrations": [],
       "next": [
         "Identité juridique et contenu final non validés.",
-        "Accueil SEO éditorial, canonical et liaison vers tarifs indicatifs ; tests Playwright mis à jour, sans indexer les tarifs. Voir docs/19-seo-release-plan.md."
+        "Accueil SEO éditorial, canonical et liaison vers tarifs indicatifs ; tests Playwright mis à jour, sans indexer les tarifs. Voir docs/19-seo-release-plan.md.",
+        "Guide /guide/checklist-influence et lead magnet .txt prêts côté code avec avertissement non-avis juridique ; collecte de feedback désactivée en UI et API (503), sans persistance ni faux reçu."
+      ]
+    },
+    {
+      "id": "growth-feedback",
+      "name": "Lead magnet et feedback marketing autonome",
+      "status": "prepared_disabled",
+      "anchor": "components/LeadFeedbackForm.tsx",
+      "test": "tests/e2e/growth-landing-feedback.spec.ts",
+      "doc": "docs/19-seo-release-plan.md",
+      "aliases": [
+        "growth",
+        "lead magnet",
+        "feedback",
+        "utm",
+        "community"
+      ],
+      "routes": [
+        "app/api/lead-magnet/route.ts",
+        "app/api/marketing/feedback/route.ts"
+      ],
+      "migrations": [],
+      "next": [
+        "Guide et lead magnet existants opérationnels, sans CRM, scraping ni appel IA payant.",
+        "Feedback marketing désactivé dans l'interface ET sur POST/DELETE /api/marketing/feedback (503 explicite). Le stub Map mémoire a été retiré pour ne pas délivrer de faux reçu, ni prétendre à un effacement impossible. Réutiliser la même route/composant quand une persistance durable Supabase avec RLS, consentement, rétention, anti-abus et suppression vérifiable sera validée. Aucune nouvelle migration/infra créée ; issue #102 / PR #130."
       ]
     },
     {
@@ -426,9 +482,29 @@
         "app/api/brand-deals/[id]/archive/route.ts",
         "app/api/brand-deals/export/route.ts"
       ],
+      "migrations": [
+        "supabase/migrations/20261115101752_creator_brand_deal_details.sql"
+      ],
+      "next": [
+        "Kit média PDF et parcours déterministe disponibles dans le code ; application distante de la migration et recette authentifiée séparées. Aucun envoi, appel IA ou chiffre de performance généré."
+      ]
+    },
+    {
+      "id": "creator-30-day-onboarding",
+      "name": "Programme créateur débutant de 30 jours",
+      "status": "implemented_code",
+      "anchor": "lib/creator-challenge/model.ts",
+      "test": "tests/unit/creator-challenge.test.ts",
+      "doc": "docs/04-mia-archives.md",
+      "aliases": [
+        "creator challenge",
+        "programme créateur",
+        "30 jours"
+      ],
+      "routes": [],
       "migrations": [],
       "next": [
-        "Archivage et exports informatifs ; téléversement contrat signé tiers non activé."
+        "Parcours local déterministe avec progression navigateur par compte ; aucun fournisseur IA, stockage serveur ou publication automatique. CI, staging et déploiement restent à qualifier séparément."
       ]
     },
     {
@@ -450,10 +526,13 @@
         "app/api/v1/check/route.ts",
         "app/api/v1/verifications/route.ts"
       ],
-      "migrations": [],
+      "migrations": [
+        "supabase/migrations/20261110180000_studio_api_subscription_gate.sql"
+      ],
       "next": [
         "Migration appliquée : internal_completion, version distante 20261104184723 ; Stripe et IA restent inactifs.",
-        "Parcours navigateur invitation/clé et collaboration validés contre PostgreSQL local : docs/33-studio-e2e.md."
+        "Parcours navigateur invitation/clé et collaboration validés contre PostgreSQL local : docs/33-studio-e2e.md.",
+        "Porte API Studio Stripe réellement actif + quota atomique 2 000 checks API/mois UTC/espace ; test HTTP authentifié staging requis avant vente live. Aucun appel IA."
       ]
     },
     {
@@ -558,7 +637,7 @@
         "supabase/migrations/20261105122000_billing_atomic_sync.sql"
       ],
       "next": [
-        "Facturation désactivée ; tests fournisseur simulés et SQL local. Aucun paiement réel."
+        "Facturation désactivée ; synchronisation webhooks idempotente (customer.subscription.*, invoice.paid, invoice.payment_failed, checkout.session.completed abonnement, payment_intent.payment_failed), tests fournisseur simulés et SQL local. Aucun paiement réel."
       ]
     },
     {
@@ -577,6 +656,271 @@
       "migrations": [],
       "next": [
         "Ne remplace aucune revue juridique et n’active aucun paiement. Compléter le dossier privé avec l’identité réelle de l’exploitant."
+      ]
+    },
+    {
+      "id": "legacy-solo-promotion",
+      "name": "Promotion Solo historique sans Stripe",
+      "status": "prepared_disabled",
+      "anchor": "lib/billing/events.ts",
+      "test": "tests/unit/billing-events.test.ts",
+      "doc": "docs/63-launch-decisions-20261110.md",
+      "aliases": [
+        "promotion solo historique",
+        "offre de bienvenue",
+        "legacy solo 30 days"
+      ],
+      "routes": [],
+      "migrations": [
+        "supabase/migrations/20261110170000_legacy_solo_promotion.sql",
+        "supabase/migrations/20261111103000_legacy_solo_prelaunch_bridge.sql"
+      ],
+      "next": [
+        "14 novembre 2026 : les trois migrations Solo et les deux droits pré-GO ont été installés ensemble en PRODUCTION (22 migrations au total). Les droits des deux Solo sont activation_pending, starts_at/expires_at NULL, les 30 jours ne sont pas lancés et Stripe Live reste OFF. Ne surtout pas réappliquer ces migrations.",
+        "Promotion toujours non commercialement activée : PROMO_SOLO_ENABLED=false doit être conservé tant que les tests Auth/quotas sur production et la décision de GO distincte ne sont pas attestés ; conserver la protection de la nouvelle table avec RLS sans policy cliente.",
+        "Lors du GO commercial ultérieur, activer les deux dates de promotion en transaction unique, vérifier le rattachement Stripe et les prestations IA, puis vérifier les paiements ; ne pas créer de faux abonnements.",
+        "PRA : restauration native PostgreSQL/Auth et 13/13 agrégats SQL concordants ; Storage 13/13 copies et 832860 octets vérifiés dans les métadonnées ; 13/13 SHA-256 identiques sur les archives Production/PRA fournies (5 originaux + 8 dérivés). Seule la provenance fournisseur indépendante de ces ZIP n'est pas attestée ; garder PRA global PARTIAL, ne pas refaire comparaison/transfert. Autres gates Auth, RGPD et release ouverts."
+      ]
+    },
+    {
+      "id": "mobile-app",
+      "name": "Application mobile Android/iOS (Expo shell)",
+      "status": "partial",
+      "anchor": "apps/mobile/App.tsx",
+      "test": "tests/unit/mobile-allowlist.test.ts",
+      "doc": "docs/65-mobile-mvp-001.md",
+      "aliases": [
+        "mobile",
+        "android",
+        "ios",
+        "expo"
+      ],
+      "routes": [],
+      "migrations": [],
+      "next": [
+        "MVP shell Expo implemente avec allowlist d'origines et navigation vers les parcours web existants.",
+        "Publication stores, signatures AAB/IPA et recettes appareils reels restent hors de ce lot et necessitent GO explicite."
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "id": "pra-prod-postgresql-auth-restore",
+      "status": "done",
+      "scope": "Restauration indépendante de PostgreSQL et Auth sur le projet PRA existant; empreintes de catalogue concordantes",
+      "environment": "prod-to-pra",
+      "verifiedAt": "2026-11-12",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/issues/16#issuecomment-6810528016"
+      ]
+    },
+    {
+      "id": "pra-prod-storage-copy",
+      "status": "done",
+      "scope": "Copie déjà exécutée des 13 objets Storage (5 originaux et 8 dérivés), 832860 octets; métadonnées identiques",
+      "environment": "prod-to-pra",
+      "verifiedAt": "2026-11-12",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/pull/128#issuecomment-6810528016"
+      ]
+    },
+    {
+      "id": "pra-prod-archive-sha256-comparison",
+      "status": "done",
+      "scope": "Comparaison 13/13 SHA-256 identiques sur archives déclarées par l'opérateur; provenance indépendante des ZIP non attestée, à conserver comme réserve documentaire, pas comme demande de recopie",
+      "environment": "prod-to-pra",
+      "verifiedAt": "2026-11-11",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/pull/128#issuecomment-6805923183",
+        "https://github.com/totorina47501-wq/Project3/pull/128#discussion_r4548293778"
+      ]
+    },
+    {
+      "id": "staging-code-rollback",
+      "status": "done",
+      "scope": "Rollback A/B staging Cloudflare avec deux SHA distincts",
+      "environment": "staging",
+      "verifiedAt": "2026-11-11",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/actions/runs/42981396379"
+      ]
+    },
+    {
+      "id": "staging-rgpd-synthetic-qa",
+      "status": "done",
+      "scope": "Recette RGPD sur fixture synthétique staging; ne pas extrapoler à l'effacement réel des clients",
+      "environment": "staging",
+      "verifiedAt": "2026-11-12",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/actions/runs/43188724278",
+        "https://github.com/totorina47501-wq/Project3/actions/runs/43188724358"
+      ]
+    },
+    {
+      "id": "growth-phase-one",
+      "status": "done",
+      "scope": "Landing et guide phase 1; feedback persistant non activé",
+      "environment": "main",
+      "verifiedAt": "2026-11-12",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/pull/130"
+      ]
+    },
+    {
+      "id": "brand-legal-code-alignment",
+      "status": "done",
+      "scope": "Branding MentionCheckCorp et documents brouillons; publication juridique définitive non incluse",
+      "environment": "main",
+      "verifiedAt": "2026-11-12",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/pull/136"
+      ]
+    },
+    {
+      "id": "stripe-entitlement-sync-code",
+      "status": "done",
+      "scope": "Code de synchronisation des droits Stripe hors encaissement Live",
+      "environment": "main",
+      "verifiedAt": "2026-11-11",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/pull/131"
+      ]
+    },
+    {
+      "id": "solo-prod-cutover",
+      "status": "in_progress",
+      "scope": "14/11/2026 : 3 migrations de quotas/promotion/bridge appliquées ATOMIQUEMENT en Production ; 2 droits Solo activation_pending sans dates, 2 profils conservés, 0 abonnement Stripe. Répétition PRA réelle BEGIN/ROLLBACK PASS ; installation pré-GO DONE. GO commercial, date des 30 jours et activation PROMO_SOLO_ENABLED encore différés.",
+      "environment": "production",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/issues/16#issuecomment-6878076215"
+      ]
+    },
+    {
+      "id": "oauth-provider-review",
+      "status": "in_progress",
+      "scope": "YouTube staging : connexion/persistance, reconnexions sans doublon, révocation et refus réels attestés. Expiration réelle et configuration Google publique restent à valider ; production fermée, PR #132 existante PAUSE EXPLICITE 15/11/2026 : issue #124 ouverte, Copilot désaffecté, agent:approved retiré ; PR #141 brouillon préservée et production OAuth fermée ; reprise depuis la PR existante après clés/revues fournisseurs.",
+      "environment": "staging",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/pull/132",
+        "https://github.com/totorina47501-wq/Project3/issues/16#issuecomment-6839768857"
+      ]
+    },
+    {
+      "id": "analytics-consent-release",
+      "status": "in_progress",
+      "scope": "PR existante #138: consentement, GTM et preuve de déploiement",
+      "environment": "staging-to-production",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/pull/138"
+      ]
+    },
+    {
+      "id": "certification-six-gates",
+      "status": "in_progress",
+      "scope": "Issue #16 et PR #128 uniquement; pas de seconde mission de certification PAUSE EXPLICITE 15/11/2026 : issue #16 ouverte, Codex désaffecté, agent:codex retiré ; release:evidence-required conservé. Réactivation uniquement après contrôle des preuves et validation de la reprise, pas de certification fictive.",
+      "environment": "staging-to-production",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/pull/128"
+      ]
+    },
+    {
+      "id": "mobile-001",
+      "status": "pending",
+      "scope": "Issue #140 — nouveau lot QA offline uniquement, autorisé 15/11/2026. MVP Android/iOS PR #142 déjà fusionné (aucune re-implémentation) ; tests supplémentaires navigation/deep links/origines/erreurs hors ligne et checklist vérifiable pour appareils/signatures/stores. Une PR Codex de QA sans appel fournisseur, aucune signature, publication store, compte développeur, dépense IA payante, migration ou déploiement. CGV/société/Stripe/certification #16 restent en pause. Vérifier anti-doublons et CI SHA exact. Après livraison du lot, repasser status en in_progress/blocked pour la recette réelle et store, pas done.",
+      "environment": "development",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/issues/140",
+        "https://github.com/totorina47501-wq/Project3/pull/142"
+      ]
+    },
+    {
+      "id": "stripe-sandbox-consumer-e2e",
+      "status": "pending",
+      "scope": "Mission P0 Copilot strictement distincte de #16 : certifier les parcours consommateurs Stripe Sandbox existants (Checkout Solo/Pro/Studio, confirmation durable, webhook signé, anti-doublon, factures, portail de résiliation/remboursement et déclassement des droits), avec fixtures/testcards et sans paiement réel, appel IA payant, mutation Cloudflare Live, migration Solo ni activation commercialisation. PAUSE EXPLICITE 15/11/2026 : issue #148 ouverte, Copilot désaffecté, agent:approved retiré ; recette TEST incomplète, protections Live inchangées. Réactivation sur le même work-id, sans nouveau ticket ou prix Stripe. REPRISE EXPLICITE 03/12/2026 : reprise de la recette restante #148 (uniquement), statut pending pour le dispatcher existant; preuves précédentes conservées. Exécuter uniquement les étapes non attestées; aucune certification fictive ni activation Live avant preuves et exigences contractuelles. Vérification du runtime IA séparée, ne pas refaire l'intégration déjà validée.",
+      "environment": "sandbox/staging",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/pull/149",
+        "https://github.com/totorina47501-wq/Project3/issues/16"
+      ]
+    },
+    {
+      "id": "mia-creator-safepublish-mvp",
+      "status": "in_progress",
+      "scope": "Issue #165 Codex P1 : coach IA Creator pour débutants/Solo (niche, script, accroche, légende, CTA) et passage explicite par le contrôle SafePublish déjà existant, réutiliser Mia, réécritures, moteur de vérification, auth et quotas. Mode IA OFF sans appel fournisseur. Aucune vidéo IA, tarification, nouvelle infrastructure, Stripe ou production.",
+      "environment": "development",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/issues/165"
+      ]
+    },
+    {
+      "id": "creator-first-brand-deal-kit",
+      "status": "in_progress",
+      "scope": "Issue #166 Copilot P1 : premier partenariat créateur, kit média personnalisable, brouillon de prospection, checklist brief/contrat fondée sur sources si disponibles ; réutiliser registre brand_deals, PDF/export et protections RLS, modèles déterministes sans coût IA. Pas d'envoi automatique, promesse juridique, OCR/vidéo, Stripe ou production. Préserver propriété de #165.",
+      "environment": "development",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/issues/166",
+        "https://github.com/totorina47501-wq/Project3/pull/168"
+      ]
+    },
+    {
+      "id": "creator-30-day-onboarding",
+      "status": "done",
+      "scope": "Issue #170 Copilot P1 : code du programme débutants/Solo 30 jours déterministe FR, navigation vers Mia Creator/SafePublish/Media Kit existants, suivi local par compte et validation locale. CI de la PR, staging, déploiement et recette production restent distincts et non attestés. Aucun fournisseur IA appelé, pas de nouveau stockage serveur, Stripe, OAuth, migration ni coût. Phase 1 indépendante de #16/#148/#124 en pause.",
+      "environment": "development",
+      "verifiedAt": "2026-11-15",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/issues/170",
+        "https://github.com/totorina47501-wq/Project3/pull/172"
+      ]
+    },
+    {
+      "id": "creator-first-check-activation",
+      "status": "done",
+      "scope": "Issue #173 : parcours premier check gratuit rules_only dans le cockpit/formulaire existants, états vides et orientation indicative fondée sur les droits/quota réels. Validation locale et CI complète PASS sur le SHA de la PR ; preview de branche Cloudflare PASS, sans déploiement production. Aucune migration, activation OpenAI/Stripe, collecte marketing, E2E distante ou base modifiée.",
+      "environment": "development",
+      "verifiedAt": "2026-11-15",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/issues/173",
+        "https://github.com/totorina47501-wq/Project3/pull/175",
+        "https://github.com/totorina47501-wq/Project3/actions/runs/43735781023",
+        "https://github.com/totorina47501-wq/Project3/runs/132878718932"
+      ]
+    },
+    {
+      "id": "mcp-remote-studio",
+      "status": "in_progress",
+      "scope": "MCP-001 issue #162, lancement développement explicitement autorisé le 15/11/2026, MVP Streamable HTTP privé avec contrôle texte rules_only et lecture des vérifications Studio via API/RPC existants, OAuth délégué à scopes étroits et isolation workspace. Prendre en compte nouveautés Creator/Media Kit/RAG/30 jours dans le catalogue proposé sans les exposer tant que droits, routes et coûts non validés. Une PR Codex unique; implémentation et tests hors ligne, staging seulement après preuves; aucune activation OpenAI payante, Stripe Live, fournisseur payant, migration ou déploiement production. Dépendances #16 et #148 restent en pause et demeurent des conditions du GO commercial MCP.",
+      "environment": "development",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/issues/162",
+        "https://github.com/totorina47501-wq/Project3/pull/177"
+      ]
+    },
+    {
+      "id": "mia-legal-corpus-review-offline",
+      "status": "pending",
+      "scope": "Issue #137 — GO Codex 15/11/2026 limité au préflight documentaire et tests offline du pipeline juridique existant : références officielles réellement vérifiables et dates, candidats 25 fiches sous réserve de revue, preuve anti-doublons, dry-run idempotent et contrôles RAG sans IA payante. Ne jamais marquer manifeste approuvé sans preuve. Aucune écriture Supabase, aucun import, aucune activation d'embeddings, aucun déploiement, aucun travail CGV/société/médiation/paiements/Stripe; tâches 3–4 en pause. Une PR Codex dédiée, CI et preuve SHA exact.",
+      "environment": "development",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/issues/137"
+      ]
+    },
+    {
+      "id": "creator-challenge-a11y-offline",
+      "status": "pending",
+      "environment": "development",
+      "scope": "Issue #181, Copilot P1 : tests et ajustements minimaux du parcours CreatorChallenge 30 jours, focus clavier/ARIA, localStorage indisponible, séparation comptes A/B et responsive, sans refaire PR #172, sans backend, aucun appel IA payant, CGV/société/Stripe/prod/OAuth/migration; chemins exclusifs du chantier media-kit et des Codex #177/#179/#180.",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/issues/181"
+      ]
+    },
+    {
+      "id": "media-kit-quality-offline",
+      "status": "pending",
+      "environment": "development",
+      "scope": "Issue #182, Copilot P1 : tests et ajustements minimaux de BrandDeals media kit PDF (validation, états erreur réseau, confidentialité brief local, clavier/focus), sans refaire PR #168, sans CGV/avis juridique/Stripe, RLS, migrations, OpenAI payant, production ni fichiers des Codex et CreatorChallenge.",
+      "evidence": [
+        "https://github.com/totorina47501-wq/Project3/issues/182"
       ]
     }
   ]

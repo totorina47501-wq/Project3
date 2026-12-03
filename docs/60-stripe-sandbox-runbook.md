@@ -61,32 +61,78 @@ La page Dashboard doit conserver l'activation de paiements réels désactivée.
 Endpoint Stripe Sandbox **actif côté Stripe**. Le Worker staging accepte seulement les événements Sandbox signés lorsque `STRIPE_WEBHOOK_ENABLED=true`, même avec Checkout bloqué par `BILLING_ENABLED=false`. Son secret de signature et la clé API test sont indiqués comme configurés par l'opérateur dans Cloudflare, sans vérification indépendante de leurs valeurs. ID :
 `we_1Ua9vNCZ5rRirUf6nz3ROD10`. Vérifier la concordance de la clé secrète de signature avec le Worker staging avant tout envoi d'événements de test. Destiné **aux événements du compte test seulement** :
 `https://mentioncheck-staging.toto-rina47501.workers.dev/api/stripe/webhook`.
-La route actuelle traite les événements `customer.subscription.created`,
-`customer.subscription.updated` et `customer.subscription.deleted`.
-Elle vérifie la signature sur le corps brut, refuse `livemode=true`,
-synchronise les droits via RPC transactionnelle et utilise une inbox
-`stripe_webhook_events`. Elle ne déclenche pas l'accès depuis
-`checkout.session.completed` seul ; ne pas annoncer les webhooks `invoice.*`
-comme gérés sans implémentation complémentaire et tests.
+La route actuelle traite `customer.subscription.created`, `customer.subscription.updated`,
+`customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`,
+`checkout.session.completed` (mode `subscription` uniquement) et
+`payment_intent.payment_failed`. Tous ces événements passent par signature Stripe,
+contrôle `livemode`, inbox idempotente `stripe_webhook_events` et relecture serveur
+de la souscription courante avant synchronisation RPC transactionnelle.
+`checkout.session.completed` seul ne donne jamais de droits via metadata client :
+les droits viennent uniquement de la souscription relue côté Stripe.
 
+\nLa résolution de souscription d'une facture supporte **Stripe API Basil et ultérieure** (`invoice.parent.subscription_details.subscription`) avec repli sur `invoice.subscription` pour les anciens événements signés, et accepte une référence sous forme d'ID ou d'objet développé. Couverture locale : `tests/unit/stripe-webhook.test.ts` ; aucun événement live n'est émis par ces tests.\n
 **Ne passer `BILLING_ENABLED=true` que dans staging** après confirmation des
 deux secrets, du webhook de test, de la migration `sync_stripe_subscription`,
 de la configuration isolée Supabase et des tests hors ligne.
 L'activation sera temporaire pour la recette ; la remettre à `false`
 après essais. Ne pas modifier `wrangler.jsonc` production.
 
-## Recette sans appel IA payant
+## Recette Sandbox sans appel IA payant
 
 1. CI locale, sans réseau fournisseur : `npx vitest run tests/unit/billing-config.test.ts tests/unit/stripe-webhook.test.ts tests/unit/stripe-solo-checkout.test.ts tests/unit/stripe-staging-config.test.ts`.
 2. Avant toute session Stripe : vérifier origine, authentification, un seul abonnement par compte, prix EUR et statut test.
-3. Dans **Sandbox uniquement**, payer avec les cartes de test Stripe ; contrôler pour chaque offre le montant fixe, l'identifiant de client, la persistance du webhook et l'évolution du plan dans **Supabase staging**.
+3. Dans **Sandbox uniquement**, exécuter les scénarios carte de test côté Stripe Checkout hébergé : succès (`4242 4242 4242 4242`), 3DS/SCA (`4000 0025 0000 3155`) et refus (`4000 0000 0000 9995`) ; contrôler pour chaque offre le montant fixe, l'identifiant de client, la persistance webhook et l'évolution du plan dans **Supabase staging**.
 4. Tester le portail : changement Pro → Studio, rétrogradation, résiliation en fin de période, reprise et paiement échoué ; vérifier qu'aucun ancien événement ne rétablit des droits périmés et qu'aucun compte tiers ne reçoit l'abonnement.
 5. Rejouer le **même** webhook et un événement invalide ; vérifier idempotence, refus de signature et absence de fuites de secrets.
 6. Supprimer les clients de test et preuves nominatives jetables selon la politique de recette, restaurer `BILLING_ENABLED=false`, contrôler le coût et **zéro appel OpenAI**.
 
+Étapes opérateur Stripe Dashboard/CLI (création de clients de test, finalisation de session Checkout, rejouage webhook signé) : **BLOCKED** dans ce dépôt tant qu'aucun accès Stripe n'est fourni à l'agent.
+
+## Matrice de contrôle BILLING-FINAL-001 (hors Live)
+
+Référence CI branche : `e612c4f2f1448d801c526f7ea5844ab87719491e` (run `42907332548`, `action_required`, aucun job exécuté).
+
+| Contrôle | Statut | Preuve |
+| --- | --- | --- |
+| Garde-fous config (`sk_/rk_`, `whsec_`, test/live mismatch, verrous live) | PASS | `tests/unit/billing-config.test.ts`, `tests/unit/stripe-staging-config.test.ts` |
+| Idempotence webhook et événements hors ordre/dupliqués | PASS | `tests/unit/stripe-webhook.test.ts`, `tests/sql/billing_sync_security.sql` |
+| Cycle de droits sur `incomplete`/`past_due`/`unpaid`/annulation | PASS | `tests/unit/billing-events.test.ts`, `tests/sql/free_paid_tiers_security.sql` |
+| Recette paiement Sandbox complète (cartes, 3DS, retries fournisseur, portail réel) | PARTIAL | Procédure définie ci-dessus, exécution réelle dépend d'un accès Stripe opérateur |
+| Preuve de paiement Live / webhook Live / encaissement réel | BLOCKED | Interdit par périmètre : aucun appel Live, aucun encaissement |
+
 Les tests unitaires ne prouvent pas la réception de webhooks sur Cloudflare ni
 l'état d'une base distante. Enregistrer ces preuves séparément une fois la recette
 effectivement passée. La préparation du catalogue n'est pas une recette E2E.
+
+## Recette consommateurs — état local du 14 novembre 2026
+
+Cette livraison complète les preuves unitaires locales sans exécuter de
+transaction fournisseur. Les tests utilisent des clients Stripe simulés et des
+identités `example.test`/UUID synthétiques ; ils ne contactent ni Stripe, ni
+Supabase distant, ni OpenAI. Aucun compte n'a été créé ou supprimé, aucun
+événement signé n'a été envoyé à staging, aucune facture ou session distante
+n'a été créée, et aucun remboursement n'a été demandé.
+
+| Parcours | Résultat et preuve | Limite restante |
+| --- | --- | --- |
+| Checkout Solo, Pro et Studio | **PASS local / simulé** : un prix de test configuré et l'identité serveur sont transmis pour chaque offre ; `tests/unit/stripe-solo-checkout.test.ts`, `tests/unit/stripe-staging-config.test.ts`. | Aucune session réelle Sandbox finalisée ; 3DS, paiement réussi/refusé et facture fournisseur non exercés. |
+| CGV et consentement | **PASS local** : la page Tarifs rend le lien CGV avant paiement (`tests/unit/pricing-solo.test.ts`) ; un test isolé du chemin Live confirme le paramètre `terms_of_service=required` (`tests/unit/stripe-solo-checkout.test.ts`). Ce test remplace uniquement le mode retourné par le garde-fou et ne simule ni ne valide aucune approbation Live. La page CGV reste une prépublication. | Aucun consentement Live n'a été recueilli ; ne pas assimiler le test de code à une revue contractuelle ou à une approbation Live. |
+| Événements et attribution des droits | **PASS fixture locale** : `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, changement de forfait et fin de période ; `tests/unit/stripe-webhook.test.ts` et `tests/unit/billing-events.test.ts`. | La vérification cryptographique est fournie par Stripe SDK ; les fixtures locales ne prouvent pas la réception d'un événement Sandbox signé chez le Worker ni l'état distant des droits. |
+| Signature, environnement et répétition | **PASS fixture locale** : refus d'une signature rejetée avant accès DB, refus `livemode=true` en mode test, idempotence déjà traitée et HTTP 503 d'un reçu `processing` pour provoquer une reprise (`tests/unit/stripe-webhook.test.ts`). Synchronisation atomique SQL et événements anciens : `tests/sql/billing_sync_security.sql`. | Aucune concurrence réseau réelle ni rejeu de webhook signé n'a été exécuté. |
+| Échec, expiration, annulation et déclassement | **PASS logique locale** : statuts non facturables, date d'expiration et absence de résurrection d'une souscription annulée (`tests/unit/billing-events.test.ts`, `tests/sql/billing_sync_security.sql`). | Le portail Sandbox n'a pas été utilisé pour programmer une résiliation ou confirmer le déclassement en staging. |
+| Abonnement double et portail | **PASS local** : Checkout refuse une souscription ou session ouverte ; portail authentifié rendu dans Paramètres et retour vers `/dashboard/settings` (`tests/unit/stripe-solo-checkout.test.ts`, `tests/unit/stripe-portal.test.ts`, `tests/unit/billing-portal-render.test.ts`). | L'URL fournisseur de portail et son parcours de modification/résiliation restent à exercer dans le Sandbox. |
+| Confirmation contractuelle durable | **BLOCKED** : le modèle `subscription-confirmed` est uniquement rendu/prévisualisé (`lib/email/templates.ts`, `tests/unit/email-product-templates.test.ts`). Aucun transport transactionnel ni déclenchement de livraison depuis le webhook n'est raccordé ; le code ne prouve donc pas la remise au client. | Nécessite un transport et une recette de livraison approuvés par l'opérateur. Aucun email n'a été envoyé. |
+| Factures, TVA, remboursements et rétractation | **PARTIAL / BLOCKED fournisseur** : CGV prépublication et tests vérifient le droit de rétractation, l'absence de renonciation automatique et les modalités de remboursement (`tests/unit/legal-documents.test.ts`). | Aucune facture Sandbox n'a été créée ou lue pour contrôler l'identité, le prix final, la périodicité ou les taxes. Aucun remboursement ou parcours de rétractation n'a été exécuté ; aucune conformité fiscale n'est attestée. |
+| Production / coûts | **AUCUNE OPÉRATION** : pas d'accès ou de requête à Stripe Live, Supabase Production, Cloudflare Production ou OpenAI. Les flags de production existants restent fermés. | Toute activation commerciale reste soumise aux revues et prérequis opérateur déjà consignés dans `docs/61-dossier-lancement-commercial-2026.md`, `docs/63-launch-decisions-20261110.md` et l'issue [#16](https://github.com/totorina47501-wq/Project3/issues/16). |
+
+La recette staging existante `scripts/recette/stripe-checkout-authenticated.mjs`
+ne remplace pas ces contrôles d'événements ni la finalisation par carte. Elle
+crée des sessions Sandbox non finalisées, et l'exécution distante reste
+**bloquée pour cette livraison** faute d'une action opérateur explicitement
+autorisée et vérifiable dans le présent environnement. Le statut du registre
+reste `in_progress` pour empêcher un dispatch en doublon ; le code et la
+couverture locale ne doivent pas être présentés comme une certification réseau
+complète ni comme un GO commercial.
 
 ## Points à sécuriser avant un lancement commercial
 
