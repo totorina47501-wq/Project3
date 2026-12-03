@@ -58,7 +58,7 @@
     "clsx": "2.1.1",
     "date-fns": "4.4.0",
     "lucide-react": "1.66.0",
-    "next": "15.5.28",
+    "next": "15.5.29",
     "next-themes": "0.4.6",
     "openai": "7.17.0",
     "pdf-lib": "1.17.1",
@@ -85,7 +85,7 @@
     "@types/react-dom": "19.3.0",
     "autoprefixer": "10.6.2",
     "eslint": "8.57.1",
-    "eslint-config-next": "15.5.28",
+    "eslint-config-next": "15.5.29",
     "postcss": "8.5.31",
     "prettier": "3.9.10",
     "tailwindcss": "3.4.19",
@@ -95,6 +95,7 @@
     "wrangler": "4.156.2"
   },
   "overrides": {
-    "postcss": "$postcss"
+    "postcss": "$postcss",
+    "ws@8": "8.23.0"
   }
 }
