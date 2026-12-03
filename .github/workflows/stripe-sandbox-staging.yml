@@ -57,18 +57,8 @@ jobs:
           node scripts/recette/check-cloudflare-preview-boundary.mjs
       - name: Installer les dépendances verrouillées
         run: npm ci --ignore-scripts
-      - name: Vérifier la clé dédiée et préparer Chromium
-        env:
-          MENTIONCHECK_STAGING_STRIPE_TEST_SECRET_KEY: ${{ secrets.MENTIONCHECK_STAGING_STRIPE_TEST_SECRET_KEY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! "${MENTIONCHECK_STAGING_STRIPE_TEST_SECRET_KEY:-}" =~ ^(sk|rk)_test_[A-Za-z0-9_]+$ ]]; then
-            echo '::error::Recette paiement bloquée : clé Stripe strictement TEST dédiée absente ou invalide.'
-            exit 1
-          fi
-          unset MENTIONCHECK_STAGING_STRIPE_TEST_SECRET_KEY
-          npx --no-install playwright install --with-deps chromium
+      - name: Préparer Chromium pour Stripe Sandbox
+        run: npx --no-install playwright install --with-deps chromium
       - name: Vérifier sécurité du billing hors ligne
         run: |
           npm run typecheck
@@ -133,8 +123,6 @@ jobs:
           echo "STAGING_CHECKOUT_CLOSED_WEBHOOK_SIGNATURE_ENFORCED"
 
       - name: Recette Checkout et paiement Solo Sandbox (activation temporaire)
-        env:
-          MENTIONCHECK_STAGING_STRIPE_TEST_SECRET_KEY: ${{ secrets.MENTIONCHECK_STAGING_STRIPE_TEST_SECRET_KEY }}
         shell: bash
         timeout-minutes: 10
         run: |

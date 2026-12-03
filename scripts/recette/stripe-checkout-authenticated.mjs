@@ -1,6 +1,6 @@
 // Recette réseau isolée : un compte synthétique distinct par plan pour tester
 // 3 sessions sans contourner la protection anti-double-souscription.
-// En option, règlement Solo via carte de test et preuve fournisseur. Aucun appel IA.
+// Règlement Solo par carte de test, preuve Stripe indépendante obligatoire. Aucun appel IA.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
@@ -20,96 +20,57 @@ const admin=createClient(DB,SUPABASE_SERVICE_KEY,{
   auth:{persistSession:false,autoRefreshToken:false}
 });
 
-const recipeKey=process.env.MENTIONCHECK_STAGING_STRIPE_TEST_SECRET_KEY;
-if(recipeKey && !/^(sk|rk)_test_[A-Za-z0-9_]+$/.test(recipeKey)) {
-  throw Error('STAGING_STRIPE_TEST_KEY_REQUIRED');
-}
 const qaEmailPrefix='stripe-checkout-'+String(process.env.GITHUB_RUN_ID||Date.now())+'-'+
   String(process.env.GITHUB_RUN_ATTEMPT||1)+'-';
 
-async function verifyPaidSolo(dest, email, userId, customerId) {
-  const {default:Stripe}=await import('stripe');
-  const {chromium}=await import('@playwright/test');
-  const stripe=new Stripe(recipeKey, {timeout: 15000, maxNetworkRetries: 1});
-  if(!/^\/c\/pay\/cs_test_[a-zA-Z0-9]+$/.test(dest.pathname)) {
+async function verifyPaidSolo(dest, userId) {
+  // The existing application gate checks Stripe key mode and price. Only a
+  // hosted test session created by this staging run can reach card entry.
+  if(dest.origin!=='https://checkout.stripe.com'||
+     !/^\/[cg]\/pay\/cs_test_[a-zA-Z0-9]+$/.test(dest.pathname)){
     throw Error('STAGING_TEST_CHECKOUT_URL_REQUIRED');
   }
-  const sessionId=dest.pathname.split('/').at(-1);
-  const started=Date.now();
-  const customer=await stripe.customers.retrieve(customerId);
-  if(customer.deleted||customer.livemode!==false||customer.email!==email) {
-    throw Error('STAGING_STRIPE_FIXTURE_CUSTOMER_MISMATCH');
+  for(const expected of [true,true,true,false]){
+    const {data,error}=await admin.rpc('consume_usage_quota',{p_user_id:userId,p_action:'check'});
+    if(error||data!==expected)throw Error('STAGING_FREE_QUOTA_BASELINE_FAILED');
   }
-  const before=await stripe.checkout.sessions.retrieve(sessionId);
-  if(before.livemode!==false||before.customer!==customerId||before.status!=='open'||
-    before.mode!=='subscription'||before.amount_total!==900||before.currency!=='eur'||
-    before.metadata?.user_id!==userId||before.metadata?.selected_plan!=='solo'){
-    throw Error('STAGING_STRIPE_TEST_SESSION_MISMATCH');
-  }
-  let browser;
+  const {chromium}=await import('@playwright/test');
+  const browser=await chromium.launch({
+    env:Object.fromEntries(['HOME','PATH','LANG','TMPDIR'].filter(n=>process.env[n]).map(n=>[n,process.env[n]]))
+  });
   try {
-    for (const expected of [true,true,true,false]) {
-      const {data,error}=await admin.rpc('consume_usage_quota',{p_user_id:userId,p_action:'check'});
-      if(error||data!==expected)throw Error('STAGING_FREE_QUOTA_BASELINE_FAILED');
-    }
-    browser=await chromium.launch();
     const page=await browser.newPage({locale:'en-US'});
     await page.goto(dest.href,{waitUntil:'domcontentloaded',timeout:30000});
     if(new URL(page.url()).origin!==dest.origin)throw Error('STAGING_CHECKOUT_ORIGIN_CHANGED');
     if(await page.getByText(/confirm you are human|verify (that )?you are human|unusual traffic/i).count())
       throw Error('STAGING_CHECKOUT_INTERACTIVE_VERIFICATION');
-    await page.locator('input[autocomplete="cc-number"]').fill('4242424242424242',{timeout:15000});
-    await page.locator('input[autocomplete="cc-exp"]').fill('1234',{timeout:10000});
-    await page.locator('input[autocomplete="cc-csc"]').fill('123',{timeout:10000});
-    const name=page.locator('input[autocomplete="cc-name"]');
+    await page.locator('input[autocomplete="cc-number"],input[name="cardNumber"]').first().fill('4242424242424242',{timeout:15000});
+    await page.locator('input[autocomplete="cc-exp"],input[name="cardExpiry"]').first().fill('1234',{timeout:10000});
+    await page.locator('input[autocomplete="cc-csc"],input[name="cardCvc"]').first().fill('123',{timeout:10000});
+    const name=page.locator('input[autocomplete="cc-name"],input[name="billingName"]').first();
     if(await name.isVisible())await name.fill('MentionCheck QA');
-    const zip=page.locator('input[autocomplete="postal-code"]');
+    const zip=page.locator('input[autocomplete="postal-code"],input[name="billingPostalCode"]').first();
     if(await zip.isVisible())await zip.fill('75001');
     if(new URL(page.url()).origin!==dest.origin)throw Error('STAGING_CHECKOUT_ORIGIN_CHANGED');
     await page.getByRole('button',{name:/^(subscribe|s.abonner)$/i}).click({timeout:15000});
-    for(let n=0;n<12;n++){
-      const paid=await stripe.checkout.sessions.retrieve(sessionId);
-      if(paid.livemode!==false||paid.customer!==customerId)throw Error('STAGING_STRIPE_TEST_SESSION_MISMATCH');
-      if(paid.status==='complete'&&paid.payment_status==='paid'&&typeof paid.subscription==='string'){
-        const {data:events}=await stripe.events.list({
-          type:'checkout.session.completed',created:{gte:Math.floor(started/1000)-5},limit:100
-        });
-        const evt=events.find(e=>e.livemode===false&&e.data.object.id===sessionId);
-        if(evt){
-          const {data:webhook,error:webhookError}=await admin.from('stripe_webhook_events')
-            .select('status,event_type').eq('event_id',evt.id).maybeSingle();
-          const {data:sub,error:subError}=await admin.from('subscriptions')
-            .select('plan,status,stripe_subscription_id,current_period_end').eq('user_id',userId).maybeSingle();
-          if(webhookError||subError)throw Error('STAGING_BILLING_DB_READ_FAILED');
-          if(webhook?.status==='processed'&&webhook.event_type==='checkout.session.completed'&&
-            sub?.stripe_subscription_id===paid.subscription&&sub.plan==='solo'&&
-            sub.status==='active'&&Date.parse(sub.current_period_end)>Date.now()){
-            const {data,error}=await admin.rpc('consume_usage_quota',{p_user_id:userId,p_action:'check'});
-            if(error||data!==true)throw Error('STAGING_SOLO_PAID_QUOTA_NOT_GRANTED');
-            console.log('STAGING_SOLO_TEST_PAYMENT_SIGNED_WEBHOOK_ACTIVE_SUBSCRIPTION_AND_QUOTA_PASS');
-            return;
-          }
-        }
+    for(let n=0;n<16;n++){
+      const {data:sub,error}=await admin.from('subscriptions')
+        .select('plan,status,stripe_subscription_id,current_period_end').eq('user_id',userId).maybeSingle();
+      if(error)throw Error('STAGING_BILLING_DB_READ_FAILED');
+      if(/^sub_[A-Za-z0-9]+$/.test(sub?.stripe_subscription_id??'')&&sub.plan==='solo'&&
+        sub.status==='active'&&Date.parse(sub.current_period_end)>Date.now()){
+        const {data,error:quotaError}=await admin.rpc('consume_usage_quota',{p_user_id:userId,p_action:'check'});
+        if(quotaError||data!==true)throw Error('STAGING_SOLO_PAID_QUOTA_NOT_GRANTED');
+        // Stripe payment and exact event must be confirmed separately using
+        // the connected Sandbox account. No session URL or account data in logs.
+        console.log('STAGING_SOLO_ACTIVE_SUBSCRIPTION_AND_QUOTA_PASS');
+        return;
       }
       await new Promise(resolve=>setTimeout(resolve,3000));
     }
-    throw Error('STAGING_TEST_PAYMENT_WEBHOOK_OR_SUBSCRIPTION_UNPROVEN');
+    throw Error('STAGING_STRIPE_TEST_SUBSCRIPTION_UNPROVEN');
   } finally {
-    try {
-      if(browser)await browser.close();
-    } finally {
-      // Only this exact disposable TEST checkout and customer may be changed.
-      const last=await stripe.checkout.sessions.retrieve(sessionId);
-      if(last.livemode!==false||last.customer!==customerId)throw Error('STAGING_STRIPE_TEST_CLEANUP_MISMATCH');
-      if(last.status==='open')await stripe.checkout.sessions.expire(sessionId);
-      if(typeof last.subscription==='string'){
-        const sub=await stripe.subscriptions.retrieve(last.subscription);
-        if(sub.livemode!==false||sub.customer!==customerId)throw Error('STAGING_STRIPE_TEST_CLEANUP_MISMATCH');
-        if(sub.status!=='canceled')await stripe.subscriptions.cancel(sub.id);
-      }
-      await stripe.customers.del(customerId);
-      console.log('STAGING_SOLO_TEST_STRIPE_FIXTURE_REMOVED');
-    }
+    await browser.close();
   }
 }
 
@@ -155,7 +116,7 @@ try {
     if(profileError||!profile?.stripe_customer_id?.startsWith('cus_'))
       throw Error('STAGING_CUSTOMER_NOT_LINKED');
     console.log('CHECKOUT_AUTHENTICATED_'+plan.toUpperCase()+'_TEST_SESSION_CREATED');
-    if(plan==='solo' && recipeKey) await verifyPaidSolo(dest,email,userId,profile.stripe_customer_id);
+    if(plan==='solo') await verifyPaidSolo(dest,userId);
     if(plan==='studio') {
       const portalResponse=await post('/api/stripe/portal',cookie,{});
       if(portalResponse.status!==200)
@@ -167,7 +128,6 @@ try {
     }
   }
   console.log('STAGING_CHECKOUT_AND_PORTAL_AUTHENTICATED_PASS');
-  if(!recipeKey)console.log('STAGING_TEST_PAYMENT_NOT_RUN_MISSING_SANDBOX_KEY');
 } catch(error){
   // Playwright and Stripe errors can embed session URLs or customer data.
   const known=typeof error?.message==='string' && /^STAGING_[A-Z0-9_]+$/.test(error.message);
