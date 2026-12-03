@@ -835,8 +835,8 @@
     },
     {
       "id": "stripe-sandbox-consumer-e2e",
-      "status": "in_progress",
-      "scope": "Mission P0 Copilot strictement distincte de #16 : certifier les parcours consommateurs Stripe Sandbox existants (Checkout Solo/Pro/Studio, confirmation durable, webhook signé, anti-doublon, factures, portail de résiliation/remboursement et déclassement des droits), avec fixtures/testcards et sans paiement réel, appel IA payant, mutation Cloudflare Live, migration Solo ni activation commercialisation. PAUSE EXPLICITE 15/11/2026 : issue #148 ouverte, Copilot désaffecté, agent:approved retiré ; recette TEST incomplète, protections Live inchangées. Réactivation sur le même work-id, sans nouveau ticket ou prix Stripe.",
+      "status": "pending",
+      "scope": "Mission P0 Copilot strictement distincte de #16 : certifier les parcours consommateurs Stripe Sandbox existants (Checkout Solo/Pro/Studio, confirmation durable, webhook signé, anti-doublon, factures, portail de résiliation/remboursement et déclassement des droits), avec fixtures/testcards et sans paiement réel, appel IA payant, mutation Cloudflare Live, migration Solo ni activation commercialisation. PAUSE EXPLICITE 15/11/2026 : issue #148 ouverte, Copilot désaffecté, agent:approved retiré ; recette TEST incomplète, protections Live inchangées. Réactivation sur le même work-id, sans nouveau ticket ou prix Stripe. REPRISE EXPLICITE 03/12/2026 : reprise de la recette restante #148 (uniquement), statut pending pour le dispatcher existant; preuves précédentes conservées. Exécuter uniquement les étapes non attestées; aucune certification fictive ni activation Live avant preuves et exigences contractuelles. Vérification du runtime IA séparée, ne pas refaire l'intégration déjà validée.",
       "environment": "sandbox/staging",
       "evidence": [
         "https://github.com/totorina47501-wq/Project3/pull/149",
