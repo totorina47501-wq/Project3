@@ -193,6 +193,7 @@ try {
     const password=randomBytes(32).toString('hex')+'xQ1!';
     const {data:created,error:createError}=await admin.auth.admin.createUser({
       email,password,email_confirm:true,
+      app_metadata:{mentioncheck_stripe_qa:'fixed_eur'},
       user_metadata:{purpose:'stripe_checkout_staging_only'}
     });
     if(createError||!created.user)throw Error('STAGING_AUTH_CREATION_FAILED');

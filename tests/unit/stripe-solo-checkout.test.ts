@@ -100,6 +100,7 @@ it('exige le consentement aux CGV pour le Checkout Live après contrôle du tari
  const response=await POST(request('solo','https://mentioncheck.app'));
  expect(response.status,await response.clone().text()).toBe(200);
  expect(mocks.retrievePrice).toHaveBeenCalledWith('price_SOLO');
+ expect(mocks.session.mock.calls[0]?.[0]).not.toHaveProperty('adaptive_pricing');
  expect(mocks.session).toHaveBeenCalledWith(expect.objectContaining({
   consent_collection:{terms_of_service:'required'}
  }),expect.any(Object));
@@ -182,4 +183,26 @@ it('réutilise une clé idempotente unique pour deux plans concurrentiels du mê
    const second=mocks.session.mock.calls[1]![1].idempotencyKey;
    expect(first).toBe(second);
  } finally { now.mockRestore(); }
+});
+
+const stripeQaOrigin = 'https://mentioncheck-staging.toto-rina47501.workers.dev';
+it.each([
+ ['fixture admin',stripeQaOrigin,stripeQaOrigin,'solo',true,true,true],
+ ['paramètre modifiable seulement',stripeQaOrigin,stripeQaOrigin,'solo',false,true,false],
+ ['compte normal',stripeQaOrigin,stripeQaOrigin,'solo',true,false,false],
+ ['offre Pro',stripeQaOrigin,stripeQaOrigin,'pro',true,true,false],
+ ['preview',stripeQaOrigin,'https://mentioncheck.test','solo',true,true,false],
+ ['configuration prod', 'https://mentioncheck.app',stripeQaOrigin,'solo',true,true,false],
+] as const)('isole la devise fixe du Checkout Sandbox : %s',async(_name,configured,origin,plan,adminFlag,fixture,expected)=>{
+ vi.stubEnv('NEXT_PUBLIC_APP_URL',configured);
+ vi.stubEnv('STRIPE_PRICE_SOLO','price_SOLO');
+ mocks.user.mockResolvedValueOnce({user:{
+  id:actor,email:fixture?'stripe-checkout-123456-1-solo@example.invalid':'qa@example.test',
+  app_metadata:adminFlag?{mentioncheck_stripe_qa:'fixed_eur'}:{},
+  user_metadata:{mentioncheck_stripe_qa:'fixed_eur'},
+ }});
+ expect((await POST(request(plan,origin))).status).toBe(200);
+ const params=mocks.session.mock.calls[0]?.[0];
+ if(expected)expect(params).toHaveProperty('adaptive_pricing',{enabled:false});
+ else expect(params).not.toHaveProperty('adaptive_pricing');
 });

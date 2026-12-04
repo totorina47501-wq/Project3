@@ -7,6 +7,7 @@ import { getStripe } from '@/lib/billing/stripe';
 import { isVerifiedFrenchProfessionalBuyer } from '@/lib/billing/business-eligibility';
 
 export const runtime = 'nodejs';
+const STRIPE_QA_STAGING = 'https://mentioncheck-staging.toto-rina47501.workers.dev';
 const schema = z.object({ plan: z.enum(['solo','pro','studio']) }).strict();
 export async function POST(request: Request) {
   try {
@@ -92,8 +93,16 @@ export async function POST(request: Request) {
       throw new HttpError(409, 'Une souscription est déjà en cours. Terminez ou laissez expirer la session précédente.');
     }
     const base = new URL(request.url).origin;
+    // Only the admin-created CI fixture on the real Sandbox staging host uses fixed EUR.
+    const fixedEurQa = gate.mode === 'test' &&
+      requestOrigin === STRIPE_QA_STAGING &&
+      process.env.NEXT_PUBLIC_APP_URL === STRIPE_QA_STAGING &&
+      parsed.data.plan === 'solo' &&
+      user.app_metadata?.mentioncheck_stripe_qa === 'fixed_eur' &&
+      /^stripe-checkout-[0-9]+-[0-9]+-solo@example\.invalid$/.test(user.email);
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
+      ...(fixedEurQa ? { adaptive_pricing:{enabled:false} } : {}),
       customer: customerId,
       line_items: [{ price, quantity:1 }],
       success_url: base + '/dashboard/settings?checkout=return',
