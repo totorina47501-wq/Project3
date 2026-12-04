@@ -41,7 +41,7 @@ async function verifyPaidSolo(dest, userId) {
     await page.goto(dest.href,{waitUntil:'domcontentloaded',timeout:30000});
     if(new URL(page.url()).origin!==dest.origin)throw Error('STAGING_CHECKOUT_ORIGIN_CHANGED');
     console.log('STAGING_STRIPE_TEST_CHECKOUT_PAGE_REACHED');
-    const cardFields='input[autocomplete="cc-number"],input[name="cardNumber"],input[name="cardnumber"],input[data-elements-stable-field-name="cardNumber"]';
+    const cardFields='input#payment-numberInput,input[autocomplete="cc-number"],input[name="cardNumber"],input[name="cardnumber"],input[data-elements-stable-field-name="cardNumber"]';
     const challenges=async()=>{
       if(await page.getByText(/confirm you are human|verify (that )?you are human|unusual traffic|security verification/i).first().isVisible())
         throw Error('STAGING_CHECKOUT_INTERACTIVE_VERIFICATION');
@@ -90,20 +90,24 @@ async function verifyPaidSolo(dest, userId) {
     if(await country.count()===1&&await country.isVisible())
       await country.selectOption({value:'FR'},{timeout:5000});
     if(!(await visibleField(cardFields))){
-      const choice=page.getByText(/^(Card|Carte|Card payment|Carte bancaire)$/i,{exact:true}).first();
-      try{
-        await choice.waitFor({state:'visible',timeout:3500});
-        if(!(await visibleField(cardFields)))await choice.click({timeout:4000});
-      }catch{ /* No card toggle: wait for the hosted fields below. */ }
+      const choice=page.getByRole('button',{name:/^(Card|Carte|Card payment|Carte bancaire)$/i}).filter({visible:true});
+      try { await choice.waitFor({state:'visible',timeout:8000}); }
+      catch { await challenges(); throw Error('STAGING_CHECKOUT_CARD_METHOD_UNAVAILABLE'); }
+      await challenges();
+      if(!(await visibleField(cardFields)) && await choice.getAttribute('aria-expanded')!=='true'){
+        try { await choice.click({timeout:5000}); }
+        catch { await challenges(); throw Error('STAGING_CHECKOUT_CARD_METHOD_OPEN_FAILED'); }
+        console.log('STAGING_CHECKOUT_CARD_METHOD_OPENED');
+      }
     }
     await withInput(cardFields,'4242424242424242','CARD_NUMBER');
     console.log('STAGING_STRIPE_TEST_CARD_NUMBER_CONTROL_OK');
-    await withInput('input[autocomplete="cc-exp"],input[name="cardExpiry"],input[name="exp-date"],input[data-elements-stable-field-name="cardExpiry"]','1234','EXPIRY');
-    await withInput('input[autocomplete="cc-csc"],input[name="cardCvc"],input[name="cvc"],input[data-elements-stable-field-name="cardCvc"]','123','CVC');
+    await withInput('input#payment-expiryInput,input[autocomplete="cc-exp"],input[name="cardExpiry"],input[name="exp-date"],input[data-elements-stable-field-name="cardExpiry"]','1234','EXPIRY');
+    await withInput('input#payment-cvcInput,input[autocomplete="cc-csc"],input[name="cardCvc"],input[name="cvc"],input[data-elements-stable-field-name="cardCvc"]','123','CVC');
     // Checkout varies the visible billing form with country and account settings.
     const semanticName=page.getByRole('textbox',{name:/name on card|nom sur la carte|nom du titulaire/i}).first();
     const name=await semanticName.isVisible()?semanticName:
-      await visibleField('input[autocomplete="cc-name"],input[name="billingName"],input#billingName');
+      await visibleField('input#payment-nameInput,input[autocomplete="cc-name"],input[name="billingName"],input#billingName');
     if(name){
       await name.fill('MentionCheck QA',{timeout:5000});
       console.log('STAGING_STRIPE_TEST_CARDHOLDER_FILLED');
@@ -134,7 +138,7 @@ async function verifyPaidSolo(dest, userId) {
       await page.waitForTimeout(500);
     }
     console.log('STAGING_CHECKOUT_VISIBLE_EUR_900');
-    const submits = await page.locator('button[type="submit"]:visible, input[type="submit"]:visible').all();
+    const submits = await page.getByRole('button',{name:/^(pay and subscribe|subscribe|payer et s.abonner|s.abonner)$/i}).filter({visible:true}).all();
     if (submits.length !== 1) throw Error('STAGING_CHECKOUT_SUBMIT_ABSENT_OR_AMBIGUOUS');
     const [submit] = submits;
     // Inspecter le contrôle de souscription rendu avant toute action.
