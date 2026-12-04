@@ -42,17 +42,61 @@ async function verifyPaidSolo(dest, userId) {
     const page=await browser.newPage({locale:'en-US'});
     await page.goto(dest.href,{waitUntil:'domcontentloaded',timeout:30000});
     if(new URL(page.url()).origin!==dest.origin)throw Error('STAGING_CHECKOUT_ORIGIN_CHANGED');
-    if(await page.getByText(/confirm you are human|verify (that )?you are human|unusual traffic/i).count())
-      throw Error('STAGING_CHECKOUT_INTERACTIVE_VERIFICATION');
-    await page.locator('input[autocomplete="cc-number"],input[name="cardNumber"]').first().fill('4242424242424242',{timeout:15000});
-    await page.locator('input[autocomplete="cc-exp"],input[name="cardExpiry"]').first().fill('1234',{timeout:10000});
-    await page.locator('input[autocomplete="cc-csc"],input[name="cardCvc"]').first().fill('123',{timeout:10000});
-    const name=page.locator('input[autocomplete="cc-name"],input[name="billingName"]').first();
-    if(await name.isVisible())await name.fill('MentionCheck QA');
-    const zip=page.locator('input[autocomplete="postal-code"],input[name="billingPostalCode"]').first();
-    if(await zip.isVisible())await zip.fill('75001');
+    console.log('STAGING_STRIPE_TEST_CHECKOUT_PAGE_REACHED');
+    const cardFields='input[autocomplete="cc-number"],input[name="cardNumber"],input[name="cardnumber"],input[data-elements-stable-field-name="cardNumber"]';
+    const challenges=async()=>{
+      if(await page.getByText(/confirm you are human|verify (that )?you are human|unusual traffic|security verification/i).first().isVisible())
+        throw Error('STAGING_CHECKOUT_INTERACTIVE_VERIFICATION');
+      if(await page.locator('iframe[src*="hcaptcha.com/captcha"],iframe[title*="challenge" i]').first().isVisible())
+        throw Error('STAGING_CHECKOUT_INTERACTIVE_VERIFICATION');
+    };
+    const visibleField=async selector=>{
+      for(const frame of page.frames()){
+        const url=new URL(frame.url()||'about:blank');
+        if(url.protocol!=='https:'||!['checkout.stripe.com','js.stripe.com','hooks.stripe.com'].includes(url.hostname)) continue;
+        const inputs=frame.locator(selector);
+        for(let i=0,length=await inputs.count();i<length;i++){
+          const input=inputs.nth(i);
+          if(await input.isVisible())return input;
+        }
+      }
+      return null;
+    };
+    const withInput=async(selector,value,label)=>{
+      for(let i=0;i<20;i++){
+        await challenges();
+        const field=await visibleField(selector);
+        if(field){
+          try { await field.fill(value,{timeout:5000}); }
+          catch { throw Error('STAGING_CHECKOUT_'+label+'_FILL_FAILED'); }
+          return;
+        }
+        await page.waitForTimeout(500);
+      }
+      throw Error('STAGING_CHECKOUT_'+label+'_UNAVAILABLE');
+    };
+    await challenges();
+    if(!(await visibleField(cardFields))){
+      const choice=page.getByText(/^(Card|Carte|Card payment|Carte bancaire)$/i,{exact:true}).first();
+      try{
+        await choice.waitFor({state:'visible',timeout:3500});
+        if(!(await visibleField(cardFields)))await choice.click({timeout:4000});
+      }catch{ /* No card toggle: wait for the hosted fields below. */ }
+    }
+    await withInput(cardFields,'4242424242424242','CARD_NUMBER');
+    console.log('STAGING_STRIPE_TEST_CARD_NUMBER_CONTROL_OK');
+    await withInput('input[autocomplete="cc-exp"],input[name="cardExpiry"],input[name="exp-date"],input[data-elements-stable-field-name="cardExpiry"]','1234','EXPIRY');
+    await withInput('input[autocomplete="cc-csc"],input[name="cardCvc"],input[name="cvc"],input[data-elements-stable-field-name="cardCvc"]','123','CVC');
+    const name=await visibleField('input[autocomplete="cc-name"],input[name="billingName"]');
+    if(name)await name.fill('MentionCheck QA',{timeout:5000});
+    const zip=await visibleField('input[autocomplete="postal-code"],input[name="billingPostalCode"]');
+    if(zip)await zip.fill('75001',{timeout:5000});
+    await challenges();
     if(new URL(page.url()).origin!==dest.origin)throw Error('STAGING_CHECKOUT_ORIGIN_CHANGED');
-    await page.getByRole('button',{name:/^(subscribe|s.abonner)$/i}).click({timeout:15000});
+    try{
+      await page.getByRole('button',{name:/^(subscribe|s.abonner)$/i}).click({timeout:10000});
+    }catch{ throw Error('STAGING_CHECKOUT_SUBSCRIBE_CONTROL_UNAVAILABLE'); }
+    console.log('STAGING_STRIPE_TEST_SUBMITTED_AWAITING_WEBHOOK');
     for(let n=0;n<16;n++){
       const {data:sub,error}=await admin.from('subscriptions')
         .select('plan,status,stripe_subscription_id,current_period_end').eq('user_id',userId).maybeSingle();
