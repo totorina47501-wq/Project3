@@ -76,6 +76,21 @@ async function verifyPaidSolo(dest, userId) {
       throw Error('STAGING_CHECKOUT_'+label+'_UNAVAILABLE');
     };
     await challenges();
+    // Adaptive Pricing can default the runner to USD. Reproduce the EUR offer.
+    for(const frame of page.frames()){
+      const url=new URL(frame.url()||'about:blank');
+      if(url.protocol!=='https:'||!['checkout.stripe.com','js.stripe.com','hooks.stripe.com'].includes(url.hostname)) continue;
+      const eur=frame.getByRole('radio',{name:/^(?:EU )?EUR$/i});
+      if(await eur.count()===1&&await eur.isVisible()){
+        const next=frame.getByRole('radio',{name:/^(?:EU )?EUR$/i,checked:true});
+        if(await next.count()!==1)await eur.click({timeout:5000});
+        await next.waitFor({state:'visible',timeout:5000});
+        break;
+      }
+    }
+    const country=page.getByRole('combobox',{name:/^(country|pays)$/i});
+    if(await country.count()===1&&await country.isVisible())
+      await country.selectOption({value:'FR'},{timeout:5000});
     if(!(await visibleField(cardFields))){
       const choice=page.getByText(/^(Card|Carte|Card payment|Carte bancaire)$/i,{exact:true}).first();
       try{
@@ -87,15 +102,22 @@ async function verifyPaidSolo(dest, userId) {
     console.log('STAGING_STRIPE_TEST_CARD_NUMBER_CONTROL_OK');
     await withInput('input[autocomplete="cc-exp"],input[name="cardExpiry"],input[name="exp-date"],input[data-elements-stable-field-name="cardExpiry"]','1234','EXPIRY');
     await withInput('input[autocomplete="cc-csc"],input[name="cardCvc"],input[name="cvc"],input[data-elements-stable-field-name="cardCvc"]','123','CVC');
-    const name=await visibleField('input[autocomplete="cc-name"],input[name="billingName"]');
-    if(name)await name.fill('MentionCheck QA',{timeout:5000});
+    const name=page.getByRole('textbox',{name:/^(name on card|nom sur la carte)$/i});
+    if(await name.count()!==1)throw Error('STAGING_CHECKOUT_CARDHOLDER_UNAVAILABLE');
+    await name.fill('MentionCheck QA',{timeout:5000});
     const zip=await visibleField('input[autocomplete="postal-code"],input[name="billingPostalCode"]');
     if(zip)await zip.fill('75001',{timeout:5000});
     await challenges();
     if(new URL(page.url()).origin!==dest.origin)throw Error('STAGING_CHECKOUT_ORIGIN_CHANGED');
     try{
-      await page.getByRole('button',{name:/^(subscribe|s.abonner)$/i}).click({timeout:10000});
-    }catch{ throw Error('STAGING_CHECKOUT_SUBSCRIBE_CONTROL_UNAVAILABLE'); }
+      await page.getByText(/^Currency: eur$/i).waitFor({state:'attached',timeout:8000});
+      const submit=page.getByRole('button',{name:/^(pay and subscribe|subscribe|payer et s.abonner|s.abonner)$/i});
+      if(await submit.count()!==1)throw Error('STAGING_CHECKOUT_SUBSCRIBE_CONTROL_UNAVAILABLE');
+      await submit.click({timeout:10000});
+    }catch(error){
+      if(error?.message==='STAGING_CHECKOUT_SUBSCRIBE_CONTROL_UNAVAILABLE')throw error;
+      throw Error('STAGING_CHECKOUT_EUR_OR_SUBMIT_NOT_READY');
+    }
     console.log('STAGING_STRIPE_TEST_SUBMITTED_AWAITING_WEBHOOK');
     for(let n=0;n<16;n++){
       const {data:sub,error}=await admin.from('subscriptions')
